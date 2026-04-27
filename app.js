@@ -9,6 +9,8 @@ const allowedCanteenIds = new Set([
   "mensa-arcisstr"
 ]);
 const compareCanteenIds = ["mensa-arcisstr", "mensa-leopoldstr"];
+const weekMenuCache = new Map();
+let activeLoadId = 0;
 
 const localDishTranslations = new Map([
   ["pizza funghi", "蘑菇披萨"],
@@ -37,6 +39,8 @@ const state = {
   filter: "all",
   dishes: [],
   comparisonDishes: new Map(),
+  isMenuLoading: false,
+  isCompareLoading: false,
   date: new Date(),
   translations: new Map()
 };
@@ -74,14 +78,14 @@ async function init() {
   }
 
   await loadCanteens();
-  await loadMenu();
+  loadMenu();
 }
 
 function bindEvents() {
-  nodes.canteenSelect.addEventListener("change", async () => {
+  nodes.canteenSelect.addEventListener("change", () => {
     state.selectedCanteen = nodes.canteenSelect.value;
     saveSettings();
-    await loadMenu();
+    loadMenu();
   });
 
   nodes.segments.forEach((button) => {
@@ -96,7 +100,7 @@ function bindEvents() {
   });
 
   nodes.pickButton.addEventListener("click", pickDish);
-  nodes.refreshButton.addEventListener("click", loadMenu);
+  nodes.refreshButton.addEventListener("click", () => loadMenu({ forceRefresh: true }));
   nodes.prevDateButton.addEventListener("click", () => changeDate(-1));
   nodes.nextDateButton.addEventListener("click", () => changeDate(1));
 }
@@ -130,73 +134,114 @@ async function loadCanteens() {
   }
 }
 
-async function loadMenu() {
-  setStatus("读取今日菜单");
-  nodes.compareStatus.textContent = "读取中";
-  nodes.refreshButton.disabled = true;
-  nodes.prevDateButton.disabled = true;
-  nodes.nextDateButton.disabled = true;
-  renderDate();
+async function loadMenu(options = {}) {
+  const loadId = ++activeLoadId;
+  const date = new Date(state.date);
+  const forceRefresh = options.forceRefresh === true;
 
-  try {
-    state.dishes = await fetchDailyDishes(state.selectedCanteen);
-    setStatus(state.dishes.length ? `${state.dishes.length} 道菜` : "今天没有菜单");
-    if (state.dishes.length) {
-      await translateDishes(state.dishes);
-    }
-  } catch {
-    state.dishes = [];
-    setStatus("菜单读取失败");
-  } finally {
-    nodes.refreshButton.disabled = false;
-    nodes.prevDateButton.disabled = false;
-    nodes.nextDateButton.disabled = false;
-    renderOpenHours();
-    renderDishes();
-    pickDish();
-    await loadComparisonMenus();
-  }
-}
-
-async function changeDate(direction) {
-  state.date = addBusinessDays(state.date, direction);
+  state.isMenuLoading = true;
+  state.isCompareLoading = true;
   state.dishes = [];
   state.comparisonDishes = new Map();
+  setStatus("读取菜单");
+  nodes.compareStatus.textContent = "读取中";
+  nodes.refreshButton.disabled = true;
   renderDate();
+  renderOpenHours();
   renderDishes();
   renderComparison();
   pickDish();
-  await loadMenu();
+
+  try {
+    const [selectedDishes, comparisonResults] = await Promise.all([
+      fetchDailyDishes(state.selectedCanteen, date, { forceRefresh }),
+      fetchComparisonDishes(date, { forceRefresh })
+    ]);
+    if (loadId !== activeLoadId) return;
+
+    state.dishes = selectedDishes;
+    state.comparisonDishes = new Map(comparisonResults);
+    state.isMenuLoading = false;
+    state.isCompareLoading = false;
+    setStatus(state.dishes.length ? `${state.dishes.length} 道菜` : "没有菜单");
+    renderDishes();
+    renderComparison();
+    pickDish();
+    translateMenusInBackground(loadId, [state.dishes, ...state.comparisonDishes.values()]);
+  } catch {
+    if (loadId !== activeLoadId) return;
+    state.dishes = [];
+    state.comparisonDishes = new Map();
+    state.isMenuLoading = false;
+    state.isCompareLoading = false;
+    setStatus("菜单读取失败");
+    renderDishes();
+    renderComparison();
+    pickDish();
+  } finally {
+    if (loadId === activeLoadId) {
+      nodes.refreshButton.disabled = false;
+    }
+  }
 }
 
-async function fetchDailyDishes(canteenId) {
-  const { year, week } = getISOWeek(state.date);
-  const url = `${API_ROOT}/${API_LANGUAGE}/${canteenId}/${year}/${week}.json`;
-  const response = await fetch(url, { cache: "no-cache" });
-  if (!response.ok) throw new Error(`menu ${response.status}`);
+function changeDate(direction) {
+  state.date = addBusinessDays(state.date, direction);
+  loadMenu();
+}
 
-  const menu = await response.json();
-  const dateKey = toDateKey(state.date);
+async function fetchDailyDishes(canteenId, date, options = {}) {
+  const menu = await fetchWeekMenu(canteenId, date, options);
+  const dateKey = toDateKey(date);
   const today = menu.days.find((day) => day.date === dateKey);
   return today?.dishes || [];
 }
 
-async function loadComparisonMenus() {
-  const results = await Promise.all(compareCanteenIds.map(async (canteenId) => {
+async function fetchWeekMenu(canteenId, date, options = {}) {
+  const { year, week } = getISOWeek(date);
+  const cacheKey = `${API_LANGUAGE}:${canteenId}:${year}:${week}`;
+
+  if (options.forceRefresh) {
+    weekMenuCache.delete(cacheKey);
+  }
+
+  if (!weekMenuCache.has(cacheKey)) {
+    const url = `${API_ROOT}/${API_LANGUAGE}/${canteenId}/${year}/${week}.json`;
+    const request = fetch(url, { cache: options.forceRefresh ? "reload" : "default" }).then((response) => {
+      if (!response.ok) throw new Error(`menu ${response.status}`);
+      return response.json();
+    }).catch((error) => {
+      weekMenuCache.delete(cacheKey);
+      throw error;
+    });
+    weekMenuCache.set(cacheKey, request);
+  }
+
+  return weekMenuCache.get(cacheKey);
+}
+
+async function fetchComparisonDishes(date, options = {}) {
+  return Promise.all(compareCanteenIds.map(async (canteenId) => {
     try {
-      const dishes = await fetchDailyDishes(canteenId);
-      if (dishes.length) await translateDishes(dishes, { updateStatus: false });
+      const dishes = await fetchDailyDishes(canteenId, date, options);
       return [canteenId, dishes];
     } catch {
       return [canteenId, []];
     }
   }));
+}
 
-  state.comparisonDishes = new Map(results);
+async function translateMenusInBackground(loadId, dishLists) {
+  const uniqueDishes = uniqueByName(dishLists.flat());
+  if (!uniqueDishes.length) return;
+
+  await translateDishes(uniqueDishes, { updateStatus: false });
+  if (loadId !== activeLoadId) return;
+
+  renderDishes();
   renderComparison();
-
-  const total = [...state.comparisonDishes.values()].reduce((sum, dishes) => sum + filteredDishList(dishes).length, 0);
-  nodes.compareStatus.textContent = total ? `${total} 道可选` : "暂无菜单";
+  pickDish();
+  setStatus(state.dishes.length ? `${state.dishes.length} 道菜，已翻译` : "没有菜单");
 }
 
 function renderDate() {
@@ -246,7 +291,9 @@ function renderDishes() {
   if (!dishes.length) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = state.dishes.length ? "当前筛选下没有菜品" : "没有找到今日菜单";
+    empty.textContent = state.isMenuLoading
+      ? "正在读取菜单"
+      : state.dishes.length ? "当前筛选下没有菜品" : "没有找到菜单";
     nodes.dishList.append(empty);
     return;
   }
@@ -273,7 +320,7 @@ function renderComparison() {
     if (!dishes.length) {
       const empty = document.createElement("p");
       empty.className = "empty";
-      empty.textContent = "没有匹配菜品";
+      empty.textContent = state.isCompareLoading ? "读取中" : "没有匹配菜品";
       list.append(empty);
     } else {
       list.append(...dishes.map((dish) => createDishCard(dish, { compact: true })));
@@ -313,8 +360,8 @@ function createDishCard(dish, options = {}) {
 function pickDish() {
   const dishes = filteredDishes();
   if (!dishes.length) {
-    nodes.pickName.textContent = "暂无可推荐菜品";
-    nodes.pickMeta.textContent = "换个食堂或筛选试试";
+    nodes.pickName.textContent = state.isMenuLoading ? "正在读取菜单" : "暂无可推荐菜品";
+    nodes.pickMeta.textContent = state.isMenuLoading ? "稍等一下" : "换个食堂或筛选试试";
     return;
   }
 
@@ -338,6 +385,16 @@ function filteredDishList(dishes) {
 
 function selectedCanteen() {
   return state.canteens.find((canteen) => canteen.canteen_id === state.selectedCanteen);
+}
+
+function uniqueByName(dishes) {
+  const seen = new Set();
+  return dishes.filter((dish) => {
+    const key = normalizeText(dish.name);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function compareCanteenName(canteenId) {
