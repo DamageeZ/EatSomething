@@ -53,6 +53,9 @@ const nodes = {
   pickMeta: document.querySelector("#pickMeta"),
   pickButton: document.querySelector("#pickButton"),
   refreshButton: document.querySelector("#refreshButton"),
+  prevDateButton: document.querySelector("#prevDateButton"),
+  nextDateButton: document.querySelector("#nextDateButton"),
+  pageTitle: document.querySelector("#pageTitle"),
   todayLabel: document.querySelector("#todayLabel"),
   segments: [...document.querySelectorAll(".segment")]
 };
@@ -94,6 +97,8 @@ function bindEvents() {
 
   nodes.pickButton.addEventListener("click", pickDish);
   nodes.refreshButton.addEventListener("click", loadMenu);
+  nodes.prevDateButton.addEventListener("click", () => changeDate(-1));
+  nodes.nextDateButton.addEventListener("click", () => changeDate(1));
 }
 
 function loadSettings() {
@@ -129,6 +134,9 @@ async function loadMenu() {
   setStatus("读取今日菜单");
   nodes.compareStatus.textContent = "读取中";
   nodes.refreshButton.disabled = true;
+  nodes.prevDateButton.disabled = true;
+  nodes.nextDateButton.disabled = true;
+  renderDate();
 
   try {
     state.dishes = await fetchDailyDishes(state.selectedCanteen);
@@ -141,11 +149,24 @@ async function loadMenu() {
     setStatus("菜单读取失败");
   } finally {
     nodes.refreshButton.disabled = false;
+    nodes.prevDateButton.disabled = false;
+    nodes.nextDateButton.disabled = false;
     renderOpenHours();
     renderDishes();
     pickDish();
     await loadComparisonMenus();
   }
+}
+
+async function changeDate(direction) {
+  state.date = addBusinessDays(state.date, direction);
+  state.dishes = [];
+  state.comparisonDishes = new Map();
+  renderDate();
+  renderDishes();
+  renderComparison();
+  pickDish();
+  await loadMenu();
 }
 
 async function fetchDailyDishes(canteenId) {
@@ -179,6 +200,7 @@ async function loadComparisonMenus() {
 }
 
 function renderDate() {
+  nodes.pageTitle.textContent = `${dateTitlePrefix(state.date)}吃什么`;
   nodes.todayLabel.textContent = new Intl.DateTimeFormat("zh-CN", {
     weekday: "long",
     month: "long",
@@ -498,6 +520,41 @@ function formatPrice(price) {
 
 function setStatus(message) {
   nodes.statusText.textContent = message;
+}
+
+function dateTitlePrefix(date) {
+  const dayDelta = calendarDayDelta(startOfDay(new Date()), startOfDay(date));
+  if (dayDelta === -1) return "昨天";
+  if (dayDelta === 0) return "今天";
+  if (dayDelta === 1) return "明天";
+  if (dayDelta === 2) return "后天";
+
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "numeric",
+    day: "numeric"
+  }).format(date);
+}
+
+function addBusinessDays(date, direction) {
+  const next = new Date(date);
+
+  do {
+    next.setDate(next.getDate() + direction);
+  } while (isWeekend(next));
+
+  return next;
+}
+
+function isWeekend(date) {
+  return date.getDay() === 0 || date.getDay() === 6;
+}
+
+function startOfDay(date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function calendarDayDelta(fromDate, toDate) {
+  return Math.round((toDate - fromDate) / 86400000);
 }
 
 function toDateKey(date) {

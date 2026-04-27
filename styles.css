@@ -39,10 +39,10 @@ select {
 }
 
 .topbar {
-  display: flex;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   margin: 8px 0 18px;
 }
 
@@ -86,6 +86,19 @@ h1 {
   color: var(--ink);
   background: rgba(255, 250, 241, 0.88);
   box-shadow: var(--shadow);
+}
+
+.top-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.date-button {
+  background: var(--panel);
+}
+
+.refresh-button {
+  display: none;
 }
 
 svg {
@@ -385,5 +398,9 @@ select {
   .recommendation {
     grid-template-columns: 1fr 148px;
     align-items: center;
+  }
+
+  .refresh-button {
+    display: grid;
   }
 }
