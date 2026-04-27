@@ -1,0 +1,17 @@
+{
+  "name": "今天吃什么",
+  "short_name": "吃什么",
+  "description": "用 TUM eat-api 查看今天的食堂菜单。",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f3ea",
+  "theme_color": "#f7f3ea",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

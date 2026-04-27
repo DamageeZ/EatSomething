@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f7f3ea">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="今天吃什么">
+    <title>今天吃什么</title>
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="topbar" aria-label="今日菜单">
+        <div>
+          <p class="eyebrow" id="todayLabel">Today</p>
+          <h1>今天吃什么</h1>
+        </div>
+        <button class="icon-button" id="refreshButton" type="button" aria-label="刷新菜单" title="刷新菜单">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <path d="M21 3v6h-6" />
+          </svg>
+        </button>
+      </section>
+
+      <section class="controls" aria-label="菜单设置">
+        <label class="field">
+          <span>食堂</span>
+          <select id="canteenSelect"></select>
+        </label>
+
+        <div class="segmented" role="group" aria-label="饮食偏好">
+          <button type="button" class="segment active" data-filter="all">全部</button>
+          <button type="button" class="segment" data-filter="vegetarian">素食</button>
+          <button type="button" class="segment" data-filter="vegan">纯素</button>
+        </div>
+      </section>
+
+      <section class="comparison" aria-label="Arcisstrasse 和 Leopoldstrasse 对比">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">对比</p>
+            <h2>Arcis vs Leopold</h2>
+          </div>
+          <span id="compareStatus">准备读取</span>
+        </div>
+        <div class="compare-grid" id="compareGrid"></div>
+      </section>
+
+      <section class="recommendation" aria-live="polite">
+        <div>
+          <p class="eyebrow">推荐</p>
+          <h2 id="pickName">正在读取菜单</h2>
+          <p id="pickMeta">请稍候</p>
+        </div>
+        <button class="primary-action" id="pickButton" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M16 3h5v5" />
+            <path d="M4 20 21 3" />
+            <path d="M21 16v5h-5" />
+            <path d="m15 15 6 6" />
+            <path d="M4 4 9 9" />
+          </svg>
+          换一道
+        </button>
+      </section>
+
+      <section class="status-line" aria-live="polite">
+        <span id="statusText">连接 eat-api</span>
+        <span id="openHours"></span>
+      </section>
+
+      <section class="dish-list" id="dishList" aria-label="今日菜品"></section>
+
+      <footer class="site-footer">
+        菜单数据来自
+        <a href="https://github.com/TUM-Dev/eat-api" target="_blank" rel="noreferrer">TUM-Dev/eat-api</a>。
+        个人自用，非官方应用。
+      </footer>
+    </main>
+
+    <template id="dishTemplate">
+      <article class="dish-card">
+        <div class="dish-main">
+          <span class="dish-type"></span>
+          <h3></h3>
+          <p class="original-name"></p>
+        </div>
+        <div class="dish-footer">
+          <span class="price"></span>
+          <div class="badges"></div>
+        </div>
+      </article>
+    </template>
+
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>
